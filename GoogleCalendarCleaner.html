@@ -1,0 +1,1444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Calendar Cleanup Assistant — Abdullah Alfayez</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <!-- Google Identity Services & Google API Client -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://apis.google.com/js/api.js" async defer></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .animate-entry {
+      animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- Top Navigation & Live Cutoff Bar -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shadow-indigo-600/20 shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <rect x="3" y="4" width="18" height="18" rx="3" />
+            <path d="M16 2v4M8 2v4M3 10h18M9 15l2 2 4-4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="truncate">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-semibold text-slate-900 tracking-tight truncate">Calendar Cleanup Assistant</h1>
+            <span id="modeBadge" class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
+              Not Connected
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 truncate">Target: <span class="font-medium text-slate-700">"Abdullah Alfayez"</span></p>
+        </div>
+      </div>
+
+      <!-- Live System Clock & Session Controls -->
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100/80 border border-slate-200/80 text-xs">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span class="text-slate-500">Cutoff:</span>
+          <span id="liveClock" class="font-mono font-medium text-slate-700">--:--:--</span>
+        </div>
+
+        <button
+          id="disconnectBtn"
+          onclick="App.disconnect()"
+          class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition cursor-pointer"
+          title="Disconnect or switch mode"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+          </svg>
+          <span>Exit Session</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 flex flex-col gap-6">
+
+    <!-- Toast Notification Banner (Replaces alert) -->
+    <div id="toastBanner" class="hidden animate-entry rounded-2xl border px-4 py-3 text-sm flex items-start justify-between gap-3 shadow-sm">
+      <div class="flex items-start gap-2.5">
+        <span id="toastIcon" class="mt-0.5 shrink-0"></span>
+        <div id="toastMessage" class="leading-relaxed"></div>
+      </div>
+      <button onclick="UI.hideToast()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer" aria-label="Dismiss notification">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 0: AUTHENTICATION & SANDBOX SETUP                                -->
+    <!-- ===================================================================== -->
+    <section id="viewAuth" class="animate-entry bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+      <div class="p-6 sm:p-8 border-b border-slate-100">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-medium mb-4">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+          </svg>
+          <span>Zero Auto-Deletion &bull; Two-Step Guardrails</span>
+        </div>
+        <h2 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Connect to Google Calendar</h2>
+        <p class="mt-2 text-sm text-slate-600 leading-relaxed max-w-2xl">
+          Authenticate via Google OAuth 2.0 to automatically locate your <strong class="font-semibold text-slate-800">"Abdullah Alfayez"</strong> calendar and safely audit expired events, or launch the Interactive Demo Sandbox to test the full workflow immediately.
+        </p>
+      </div>
+
+      <div class="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-2 gap-6 bg-slate-50/50">
+        <!-- Card A: Interactive Demo Sandbox -->
+        <div class="bg-white rounded-2xl border border-indigo-200/80 p-5 sm:p-6 flex flex-col justify-between shadow-sm relative overflow-hidden">
+          <div class="absolute top-0 right-0 px-3 py-1 bg-indigo-600 text-white text-[11px] font-semibold rounded-bl-xl">
+            Instant Test
+          </div>
+          <div>
+            <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </div>
+            <h3 class="text-base font-semibold text-slate-900">Interactive Demo / Sandbox Mode</h3>
+            <p class="mt-1.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+              No Google Cloud credentials required. Pre-loaded with realistic calendars including <span class="font-medium text-slate-800">"Abdullah Alfayez"</span>, expired single &amp; recurring instances, an ongoing meeting, and future events to verify safety guardrails.
+            </p>
+          </div>
+          <div class="mt-6">
+            <button
+              onclick="App.startDemoMode()"
+              class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-medium text-sm shadow-sm shadow-indigo-600/20 transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Launch Interactive Demo Mode</span>
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Card B: Real Google OAuth 2.0 -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col justify-between shadow-sm">
+          <div>
+            <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center mb-4">
+              <svg class="w-5 h-5" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+              </svg>
+            </div>
+            <h3 class="text-base font-semibold text-slate-900">Google OAuth 2.0 Sign-In</h3>
+            <p class="mt-1.5 text-xs text-slate-500 leading-relaxed">
+              Requests <code class="font-mono text-[11px] bg-slate-100 px-1 py-0.5 rounded">calendar.readonly</code> &amp; <code class="font-mono text-[11px] bg-slate-100 px-1 py-0.5 rounded">calendar.events</code> scopes via Google Identity Services.
+            </p>
+            <div class="mt-4">
+              <label for="googleClientIdInput" class="block text-xs font-medium text-slate-700 mb-1.5">
+                Google Cloud OAuth 2.0 Client ID
+              </label>
+              <input
+                id="googleClientIdInput"
+                type="text"
+                placeholder="1234567890-abc123def456.apps.googleusercontent.com"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+              />
+            </div>
+          </div>
+
+          <div class="mt-5">
+            <button
+              id="googleSignInBtn"
+              onclick="App.initiateGoogleAuth()"
+              class="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white font-medium text-sm shadow-sm transition flex items-center justify-center gap-2.5 cursor-pointer"
+            >
+              <svg class="w-4 h-4" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+              </svg>
+              <span>Sign in with Google</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 1: CALENDAR NOT FOUND ERROR STATE                                -->
+    <!-- ===================================================================== -->
+    <section id="viewCalendarError" class="hidden animate-entry bg-white rounded-2xl border border-rose-200 shadow-sm p-6 sm:p-8">
+      <div class="flex items-start gap-4">
+        <div class="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+          </svg>
+        </div>
+        <div class="flex-1 min-w-0">
+          <h2 class="text-lg font-bold text-slate-900">Target Calendar Not Found</h2>
+          <p class="mt-1 text-sm text-slate-600 leading-relaxed">
+            Could not locate a calendar named <span class="font-semibold text-rose-700">"Abdullah Alfayez"</span> in your Google Calendar list. Cleanup operations are halted to prevent accidental modifications to another calendar.
+          </p>
+
+          <div class="mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Discovered Calendars in Account</p>
+            <ul id="discoveredCalendarsList" class="space-y-1.5 text-sm text-slate-700"></ul>
+          </div>
+
+          <div class="mt-6 flex flex-wrap items-center gap-3">
+            <button
+              onclick="App.retryCalendarLookup()"
+              class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition cursor-pointer"
+            >
+              Retry Calendar Lookup
+            </button>
+            <button
+              onclick="App.disconnect()"
+              class="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-sm font-medium transition cursor-pointer"
+            >
+              Back to Connection Setup
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TARGET CALENDAR STATUS PILL (Visible once connected & resolved)       -->
+    <!-- ===================================================================== -->
+    <div id="targetCalendarBanner" class="hidden animate-entry bg-white rounded-2xl border border-slate-200/90 px-4 sm:px-5 py-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="w-3 h-3 rounded-full bg-emerald-500 shrink-0 ring-4 ring-emerald-50"></span>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-semibold uppercase tracking-wider text-emerald-700">Target Calendar Locked</span>
+            <span class="text-slate-300">&bull;</span>
+            <span id="resolvedCalendarName" class="text-sm font-semibold text-slate-900 truncate">Abdullah Alfayez</span>
+          </div>
+          <p id="resolvedCalendarId" class="text-xs font-mono text-slate-500 truncate">ID: primary</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-xs text-slate-500 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200/80">
+        <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+        </svg>
+        <span>singleEvents=true &bull; Read-First Mode</span>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 2: INITIAL STATE (STARTUP GREETING ASSISTANT)                    -->
+    <!-- ===================================================================== -->
+    <section id="viewGreeting" class="hidden animate-entry bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+      <div class="p-6 sm:p-8">
+        <!-- Assistant Message Bubble -->
+        <div class="flex items-start gap-3.5 sm:gap-4">
+          <div class="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 mb-1.5">
+              <span class="text-xs font-semibold text-indigo-600">Calendar Assistant</span>
+              <span class="text-xs text-slate-400">Just now</span>
+            </div>
+            <div class="p-4 sm:p-5 rounded-2xl rounded-tl-none bg-slate-50 border border-slate-200/80 text-slate-900">
+              <p class="text-base sm:text-lg font-semibold leading-snug">
+                Hello! Would you like to run the standard calendar cleanup now?
+              </p>
+              <p class="mt-2 text-xs sm:text-sm text-slate-600">
+                Choose an action below or type a response (e.g., <span class="font-medium text-slate-800">"Yes"</span>, <span class="font-medium text-slate-800">"Proceed"</span>, <span class="font-medium text-slate-800">"Go ahead"</span>, or <span class="font-medium text-slate-800">"No"</span>).
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Primary Action Buttons (Option A & Option B) -->
+        <div class="mt-6 sm:pl-14 flex flex-col gap-3">
+          <!-- Option A (Confirm) -->
+          <button
+            id="btnOptionA"
+            onclick="App.handleConfirmCleanup()"
+            class="w-full text-left p-4 sm:p-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white shadow-sm shadow-indigo-600/15 transition group cursor-pointer flex items-start gap-3.5"
+          >
+            <span class="mt-0.5 px-2 py-0.5 rounded-lg bg-white/15 text-white font-mono text-xs font-semibold shrink-0">
+              Option A
+            </span>
+            <span class="text-sm sm:text-[15px] font-medium leading-relaxed flex-1">
+              Retrieve all past calendar entries from the 'Abdullah Alfayez' calendar up to the current hour, display the list first, and wait for confirmation to remove them.
+            </span>
+            <svg class="w-5 h-5 text-indigo-200 group-hover:translate-x-0.5 transition-transform shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+
+          <!-- Option B (Decline) -->
+          <button
+            id="btnOptionB"
+            onclick="App.handleDeclineCleanup()"
+            class="w-full text-left px-4 sm:px-5 py-3.5 rounded-2xl bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 border border-slate-300 transition flex items-center justify-between gap-3 cursor-pointer"
+          >
+            <div class="flex items-center gap-3.5">
+              <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 font-mono text-xs font-semibold">
+                Option B
+              </span>
+              <span class="text-sm font-medium text-slate-800">No / Skip</span>
+            </div>
+            <span class="text-xs text-slate-400">Open schedule assistant</span>
+          </button>
+
+          <!-- Optional Natural Language Quick-Reply Input -->
+          <form onsubmit="App.handleGreetingTextSubmit(event)" class="mt-2 pt-4 border-t border-slate-100">
+            <label for="greetingTextInput" class="block text-xs font-medium text-slate-500 mb-2">
+              Or type a quick reply:
+            </label>
+            <div class="flex items-center gap-2">
+              <input
+                id="greetingTextInput"
+                type="text"
+                autocomplete="off"
+                placeholder='Type "Yes", "Proceed", "Go ahead", or "No"...'
+                class="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+              />
+              <button
+                type="submit"
+                class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium transition shrink-0 cursor-pointer"
+              >
+                Send
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 3: STATE 1 — DECLINED / FALLBACK SCHEDULE COMMANDS               -->
+    <!-- ===================================================================== -->
+    <section id="viewDeclined" class="hidden animate-entry bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+      <div class="p-6 sm:p-8">
+        <!-- Assistant Fallback Message -->
+        <div class="flex items-start gap-3.5 sm:gap-4">
+          <div class="w-10 h-10 rounded-2xl bg-slate-800 text-white flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 mb-1.5">
+              <span class="text-xs font-semibold text-slate-700">Calendar Assistant</span>
+              <span class="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-600 font-medium">Cleanup Skipped</span>
+            </div>
+            <div class="p-4 sm:p-5 rounded-2xl rounded-tl-none bg-slate-50 border border-slate-200/80">
+              <p class="text-base sm:text-lg font-semibold text-slate-900">
+                Understood. What would you like to do with your schedule instead?
+              </p>
+              <p class="mt-1.5 text-xs sm:text-sm text-slate-600">
+                Enter a custom schedule command below or choose a quick action. Zero events were modified or deleted.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Custom Schedule Command Input -->
+        <div class="mt-6 sm:pl-14 space-y-4">
+          <form onsubmit="App.handleCustomScheduleCommand(event)" class="flex flex-col sm:flex-row gap-2.5">
+            <input
+              id="customCommandInput"
+              type="text"
+              placeholder="e.g., Show upcoming events, Check calendar summary, or Run cleanup..."
+              class="flex-1 px-4 py-3 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+            />
+            <button
+              type="submit"
+              class="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium shadow-sm transition shrink-0 cursor-pointer"
+            >
+              Execute Command
+            </button>
+          </form>
+
+          <!-- Quick Suggestion Chips -->
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs text-slate-500 mr-1">Suggestions:</span>
+            <button
+              type="button"
+              onclick="App.runQuickCommand('Show upcoming events')"
+              class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium transition cursor-pointer"
+            >
+              Show upcoming events
+            </button>
+            <button
+              type="button"
+              onclick="App.runQuickCommand('Check calendar summary')"
+              class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium transition cursor-pointer"
+            >
+              Check calendar summary
+            </button>
+            <button
+              type="button"
+              onclick="App.resetToGreeting()"
+              class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-medium transition cursor-pointer"
+            >
+              &larr; Restart standard cleanup
+            </button>
+          </div>
+
+          <!-- Custom Command Output Area -->
+          <div id="customCommandOutput" class="hidden mt-4 p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-700"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 4: STATE 2 — FETCH PREVIEW & TWO-STEP APPROVAL                   -->
+    <!-- ===================================================================== -->
+    <section id="viewPreview" class="hidden animate-entry space-y-5">
+      <!-- Preview Card -->
+      <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+        <!-- Header & Read-Only Audit Badge -->
+        <div class="p-5 sm:p-6 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h2 class="text-lg font-bold text-slate-900">Expired Calendar Entries Preview</h2>
+              <span id="expiredCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                0 Events
+              </span>
+            </div>
+            <p class="mt-1 text-xs sm:text-sm text-slate-600">
+              Strictly read-only preview. Events ending prior to <span id="cutoffTimestampLabel" class="font-mono font-medium text-slate-800">--</span> are listed below.
+            </p>
+          </div>
+
+          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium self-start sm:self-center shrink-0">
+            <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>Zero Auto-Deletion Active</span>
+          </div>
+        </div>
+
+        <!-- Loading Spinner State -->
+        <div id="previewLoading" class="hidden p-12 text-center">
+          <div class="inline-block w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div>
+          <p class="mt-3 text-sm font-medium text-slate-700">Querying "Abdullah Alfayez" calendar with <code class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">singleEvents=true</code>...</p>
+          <p class="mt-1 text-xs text-slate-500">Filtering strictly for events where end &lt; current timestamp</p>
+        </div>
+
+        <!-- Empty State (0 Past Events) -->
+        <div id="previewEmpty" class="hidden p-10 sm:p-12 text-center">
+          <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+          <h3 class="text-base font-semibold text-slate-900">All clear! No expired events found</h3>
+          <p class="mt-1 text-sm text-slate-500 max-w-md mx-auto">
+            There are no past calendar entries on the "Abdullah Alfayez" calendar prior to the current hour. Ongoing and future events remain untouched.
+          </p>
+          <button
+            onclick="App.resetToGreeting()"
+            class="mt-5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium transition cursor-pointer"
+          >
+            Return to Assistant
+          </button>
+        </div>
+
+        <!-- Preview Table Container -->
+        <div id="previewTableWrapper" class="hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50/90 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th class="py-3 px-4 sm:px-6">#</th>
+                  <th class="py-3 px-4">Event Title</th>
+                  <th class="py-3 px-4">Start Time</th>
+                  <th class="py-3 px-4">End Time</th>
+                  <th class="py-3 px-4 sm:px-6 text-right">Safety Status</th>
+                </tr>
+              </thead>
+              <tbody id="previewTableBody" class="divide-y divide-slate-100 text-sm">
+                <!-- Dynamically Populated -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Guardrail Notice Bar -->
+          <div class="px-5 py-3 bg-slate-50 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <div class="flex items-center gap-2">
+              <svg class="w-4 h-4 text-indigo-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span>Recurring events show individual past instances only (<code class="font-mono text-[11px]">singleEvents=true</code>). Master series &amp; future instances are preserved.</span>
+            </div>
+            <span id="protectedCountLabel" class="font-medium text-slate-700"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Two-Step Final Approval Action Bar -->
+      <div id="approvalActionBar" class="hidden bg-white rounded-2xl border-2 border-rose-200 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-slate-900">Step 2: Final Deletion Approval</h3>
+          <p class="text-xs sm:text-sm text-slate-600 mt-0.5">
+            This action permanently removes only the verified expired events listed above. Each event undergoes a final timestamp check before deletion.
+          </p>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+          <button
+            id="cancelDeleteBtn"
+            onclick="App.cancelPreview()"
+            class="px-4 py-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-sm font-medium transition cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            id="confirmDeleteBtn"
+            onclick="App.executeBatchDeletion()"
+            class="px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-sm font-semibold shadow-sm shadow-rose-600/20 transition flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+            <span id="confirmDeleteBtnLabel">Confirm &amp; Permanently Delete 0 Events</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 5: EXECUTION PROGRESS & COMPLETION SUMMARY                       -->
+    <!-- ===================================================================== -->
+    <section id="viewExecution" class="hidden animate-entry bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+      <div class="p-6 sm:p-8">
+        <!-- Progress Header -->
+        <div class="flex items-center justify-between gap-4 mb-4">
+          <div>
+            <h2 id="executionTitle" class="text-lg font-bold text-slate-900">Executing Verified Cleanup...</h2>
+            <p id="executionSubtitle" class="text-xs sm:text-sm text-slate-600 mt-0.5">
+              Validating <code class="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">event.end &lt; current_timestamp</code> prior to each API call.
+            </p>
+          </div>
+          <span id="executionPercent" class="font-mono text-sm font-bold text-indigo-600">0%</span>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden mb-6">
+          <div id="executionProgressBar" class="h-full bg-indigo-600 transition-all duration-200 rounded-full" style="width: 0%"></div>
+        </div>
+
+        <!-- Summary Metrics Grid (Shown on completion) -->
+        <div id="completionSummaryGrid" class="hidden grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
+          <div class="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200">
+            <p class="text-xs font-medium text-emerald-700">Permanently Deleted</p>
+            <p id="statDeletedCount" class="text-2xl font-bold text-emerald-900 mt-1">0</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200">
+            <p class="text-xs font-medium text-amber-700">Blocked (Ongoing / Future)</p>
+            <p id="statBlockedCount" class="text-2xl font-bold text-amber-900 mt-1">0</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+            <p class="text-xs font-medium text-slate-600">API Errors</p>
+            <p id="statErrorCount" class="text-2xl font-bold text-slate-900 mt-1">0</p>
+          </div>
+        </div>
+
+        <!-- Per-Event Audit Log -->
+        <div class="rounded-2xl border border-slate-200 bg-slate-900 text-slate-100 p-4 font-mono text-xs max-h-64 overflow-y-auto space-y-1.5" id="executionLog">
+          <!-- Log entries inserted dynamically -->
+        </div>
+
+        <!-- Completion Footer Actions -->
+        <div id="completionActions" class="hidden mt-6 pt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <p class="text-xs text-slate-500">
+            Cleanup session complete. Ongoing and future events remain safely intact.
+          </p>
+          <div class="flex items-center gap-2.5">
+            <button
+              onclick="App.handleConfirmCleanup()"
+              class="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-sm font-medium transition cursor-pointer"
+            >
+              Re-Scan Calendar
+            </button>
+            <button
+              onclick="App.resetToGreeting()"
+              class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="max-w-4xl w-full mx-auto px-4 sm:px-6 py-5 text-center text-xs text-slate-400">
+    Calendar Cleanup Assistant &bull; Enforces <code class="font-mono">singleEvents=true</code> &amp; strict pre-delete future protection
+  </footer>
+
+  <!-- ======================================================================= -->
+  <!-- APPLICATION LOGIC & STATE MACHINE                                       -->
+  <!-- ======================================================================= -->
+  <script>
+    /**
+     * Calendar Cleanup Assistant
+     * Architecture:
+     * - Clean Finite State Machine: AUTH -> GREETING -> (DECLINED | PREVIEW -> EXECUTING -> SUMMARY)
+     * - Supports both Real Google OAuth 2.0 (GIS + GAPI) and an Interactive Demo Sandbox
+     * - Strict Zero Auto-Deletion & Pre-Delete Future Guardrail
+     */
+
+    const TARGET_CALENDAR_NAME = 'Abdullah Alfayez';
+    const SCOPES = 'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events';
+    const DISCOVERY_DOC = 'https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest';
+
+    // UI Helper Utilities
+    const UI = {
+      views: ['viewAuth', 'viewCalendarError', 'viewGreeting', 'viewDeclined', 'viewPreview', 'viewExecution'],
+
+      showView(viewId) {
+        this.views.forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) {
+            if (id === viewId) {
+              el.classList.remove('hidden');
+            } else {
+              el.classList.add('hidden');
+            }
+          }
+        });
+      },
+
+      showToast(message, type = 'info') {
+        const banner = document.getElementById('toastBanner');
+        const msgEl = document.getElementById('toastMessage');
+        const iconEl = document.getElementById('toastIcon');
+
+        const styles = {
+          info: 'bg-indigo-50 border-indigo-200 text-indigo-900',
+          success: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+          warning: 'bg-amber-50 border-amber-200 text-amber-900',
+          error: 'bg-rose-50 border-rose-200 text-rose-900',
+        };
+
+        banner.className = `animate-entry rounded-2xl border px-4 py-3 text-sm flex items-start justify-between gap-3 shadow-sm ${styles[type] || styles.info}`;
+        msgEl.innerHTML = message;
+
+        iconEl.innerHTML =
+          type === 'error'
+            ? `<svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`
+            : type === 'success'
+            ? `<svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>`
+            : `<svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`;
+
+        banner.classList.remove('hidden');
+      },
+
+      hideToast() {
+        document.getElementById('toastBanner').classList.add('hidden');
+      },
+
+      formatDateTime(eventTimeObj) {
+        if (!eventTimeObj) return 'Unknown';
+        if (eventTimeObj.dateTime) {
+          const d = new Date(eventTimeObj.dateTime);
+          return d.toLocaleString(undefined, {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+        }
+        if (eventTimeObj.date) {
+          // All-day date (YYYY-MM-DD)
+          const [y, m, day] = eventTimeObj.date.split('-').map(Number);
+          const d = new Date(y, m - 1, day);
+          return (
+            d.toLocaleDateString(undefined, {
+              weekday: 'short',
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            }) + ' (All-day)'
+          );
+        }
+        return 'Unknown';
+      },
+
+      escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str || '';
+        return div.innerHTML;
+      },
+    };
+
+    // Main Application Controller
+    const App = {
+      mode: null, // 'demo' | 'google'
+      tokenClient: null,
+      gapiInited: false,
+      gisInited: false,
+      targetCalendar: null,
+      allCalendars: [],
+      demoEventsStore: [],
+      candidateExpiredEvents: [],
+      protectedEventsCount: 0,
+      fetchCutoffTimestamp: null,
+
+      init() {
+        // Start live clock ticker
+        this.updateClock();
+        setInterval(() => this.updateClock(), 1000);
+
+        // Restore saved Client ID if available
+        try {
+          const savedClientId = localStorage.getItem('gcal_cleanup_client_id');
+          if (savedClientId) {
+            document.getElementById('googleClientIdInput').value = savedClientId;
+          }
+        } catch (e) {
+          // Ignore storage restrictions
+        }
+
+        // Initialize GAPI when loaded
+        const checkScripts = setInterval(() => {
+          if (window.gapi && !this.gapiInited) {
+            window.gapi.load('client', async () => {
+              try {
+                await window.gapi.client.init({
+                  discoveryDocs: [DISCOVERY_DOC],
+                });
+                this.gapiInited = true;
+              } catch (err) {
+                console.warn('GAPI init deferred:', err);
+              }
+            });
+          }
+          if (window.google && window.google.accounts && !this.gisInited) {
+            this.gisInited = true;
+          }
+          if (this.gapiInited && this.gisInited) {
+            clearInterval(checkScripts);
+          }
+        }, 300);
+      },
+
+      updateClock() {
+        const now = new Date();
+        const clockEl = document.getElementById('liveClock');
+        if (clockEl) {
+          clockEl.textContent = now.toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          });
+        }
+      },
+
+      /**
+       * Parse the exact end timestamp (in ms) of a Google Calendar event.
+       * For all-day events (`end.date` = "YYYY-MM-DD"), Google Calendar uses exclusive end dates
+       * meaning midnight at the start of `end.date` in local time.
+       */
+      getEventEndTimestamp(event) {
+        if (!event || !event.end) return Infinity;
+        if (event.end.dateTime) {
+          return new Date(event.end.dateTime).getTime();
+        }
+        if (event.end.date) {
+          const [y, m, d] = event.end.date.split('-').map(Number);
+          return new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+        }
+        return Infinity;
+      },
+
+      /**
+       * Seed realistic mock data for the Interactive Demo / Sandbox Mode
+       */
+      seedDemoData() {
+        const now = Date.now();
+        const hour = 3600 * 1000;
+        const day = 24 * hour;
+
+        this.allCalendars = [
+          {
+            id: 'abdullah.alfayez@example.com',
+            summary: 'Abdullah Alfayez',
+            primary: true,
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          },
+          {
+            id: 'family.shared@group.calendar.google.com',
+            summary: 'Family & Holidays',
+            primary: false,
+          },
+          {
+            id: 'work.projects@group.calendar.google.com',
+            summary: 'Engineering Roadmap',
+            primary: false,
+          },
+        ];
+
+        this.demoEventsStore = [
+          // 1. Expired Event (3 days ago)
+          {
+            id: 'evt_past_1',
+            summary: 'Q4 Architecture Review & Sync',
+            start: { dateTime: new Date(now - 3 * day - 2 * hour).toISOString() },
+            end: { dateTime: new Date(now - 3 * day - 1 * hour).toISOString() },
+            status: 'confirmed',
+          },
+          // 2. Expired Recurring Instance (Yesterday)
+          {
+            id: 'evt_past_rec_1',
+            recurringEventId: 'master_daily_standup_99',
+            summary: 'Daily Engineering Standup',
+            start: { dateTime: new Date(now - 1 * day - 3 * hour).toISOString() },
+            end: { dateTime: new Date(now - 1 * day - 2.5 * hour).toISOString() },
+            status: 'confirmed',
+          },
+          // 3. Expired Event (4 hours ago)
+          {
+            id: 'evt_past_2',
+            summary: 'Vendor Security Audit Call',
+            start: { dateTime: new Date(now - 5 * hour).toISOString() },
+            end: { dateTime: new Date(now - 4 * hour).toISOString() },
+            status: 'confirmed',
+          },
+          // 4. Expired Recurring Instance (Ended 45 minutes ago)
+          {
+            id: 'evt_past_rec_2',
+            recurringEventId: 'master_daily_standup_99',
+            summary: 'Daily Engineering Standup',
+            start: { dateTime: new Date(now - 75 * 60 * 1000).toISOString() },
+            end: { dateTime: new Date(now - 45 * 60 * 1000).toISOString() },
+            status: 'confirmed',
+          },
+          // 5. Expired All-Day Event (2 days ago)
+          {
+            id: 'evt_past_allday',
+            summary: 'Infrastructure Maintenance Window',
+            start: { date: new Date(now - 2 * day).toISOString().split('T')[0] },
+            end: { date: new Date(now - 1 * day).toISOString().split('T')[0] },
+            status: 'confirmed',
+          },
+          // 6. ONGOING EVENT (Started 20 mins ago, ends in 40 mins) -> MUST BE PROTECTED
+          {
+            id: 'evt_ongoing_1',
+            summary: 'Live Product Strategy Session (Ongoing)',
+            start: { dateTime: new Date(now - 20 * 60 * 1000).toISOString() },
+            end: { dateTime: new Date(now + 40 * 60 * 1000).toISOString() },
+            status: 'confirmed',
+          },
+          // 7. FUTURE EVENT (Tomorrow) -> MUST BE PROTECTED
+          {
+            id: 'evt_future_1',
+            recurringEventId: 'master_daily_standup_99',
+            summary: 'Daily Engineering Standup',
+            start: { dateTime: new Date(now + 21 * hour).toISOString() },
+            end: { dateTime: new Date(now + 21.5 * hour).toISOString() },
+            status: 'confirmed',
+          },
+          // 8. FUTURE EVENT (In 3 days) -> MUST BE PROTECTED
+          {
+            id: 'evt_future_2',
+            summary: 'Executive Roadmap Presentation',
+            start: { dateTime: new Date(now + 3 * day).toISOString() },
+            end: { dateTime: new Date(now + 3 * day + hour).toISOString() },
+            status: 'confirmed',
+          },
+        ];
+      },
+
+      /**
+       * Launch Demo Mode
+       */
+      async startDemoMode() {
+        UI.hideToast();
+        this.mode = 'demo';
+        this.seedDemoData();
+
+        const badge = document.getElementById('modeBadge');
+        badge.textContent = 'Demo Sandbox';
+        badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200';
+
+        document.getElementById('disconnectBtn').classList.remove('hidden');
+        document.getElementById('disconnectBtn').classList.add('inline-flex');
+
+        await this.locateTargetCalendar();
+      },
+
+      /**
+       * Real Google OAuth 2.0 Flow
+       */
+      async initiateGoogleAuth() {
+        UI.hideToast();
+        const clientId = document.getElementById('googleClientIdInput').value.trim();
+
+        if (!clientId) {
+          UI.showToast(
+            'Please enter a valid <strong>Google Cloud OAuth 2.0 Client ID</strong>, or click <strong>"Launch Interactive Demo Mode"</strong> to test immediately.',
+            'warning'
+          );
+          document.getElementById('googleClientIdInput').focus();
+          return;
+        }
+
+        try {
+          localStorage.setItem('gcal_cleanup_client_id', clientId);
+        } catch (e) {}
+
+        if (!window.google || !window.google.accounts || !window.gapi) {
+          UI.showToast(
+            'Google Identity Services scripts are still loading or blocked by network/adblocker. Try again in a moment or use Demo Mode.',
+            'error'
+          );
+          return;
+        }
+
+        try {
+          if (!this.gapiInited) {
+            await new Promise((resolve) => {
+              window.gapi.load('client', async () => {
+                await window.gapi.client.init({ discoveryDocs: [DISCOVERY_DOC] });
+                this.gapiInited = true;
+                resolve();
+              });
+            });
+          }
+
+          this.tokenClient = window.google.accounts.oauth2.initTokenClient({
+            client_id: clientId,
+            scope: SCOPES,
+            callback: async (tokenResponse) => {
+              if (tokenResponse.error) {
+                UI.showToast(`OAuth Error: ${UI.escapeHtml(tokenResponse.error_description || tokenResponse.error)}`, 'error');
+                return;
+              }
+              this.mode = 'google';
+              window.gapi.client.setToken({ access_token: tokenResponse.access_token });
+
+              const badge = document.getElementById('modeBadge');
+              badge.textContent = 'Google OAuth Live';
+              badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+
+              document.getElementById('disconnectBtn').classList.remove('hidden');
+              document.getElementById('disconnectBtn').classList.add('inline-flex');
+
+              await this.locateTargetCalendar();
+            },
+          });
+
+          this.tokenClient.requestAccessToken({ prompt: 'consent' });
+        } catch (err) {
+          UI.showToast(`Authentication initialization failed: ${UI.escapeHtml(err.message)}`, 'error');
+        }
+      },
+
+      /**
+       * Step 1: Locate the calendar named "Abdullah Alfayez"
+       */
+      async locateTargetCalendar() {
+        try {
+          let calendars = [];
+
+          if (this.mode === 'demo') {
+            calendars = this.allCalendars;
+          } else {
+            const response = await window.gapi.client.calendar.calendarList.list();
+            calendars = response.result.items || [];
+            this.allCalendars = calendars;
+          }
+
+          // Prefer exact match, fallback to case-insensitive trimmed match
+          const exactMatch = calendars.find((c) => (c.summary || '').trim() === TARGET_CALENDAR_NAME);
+          const caseInsensitiveMatch = calendars.find(
+            (c) => (c.summary || '').trim().toLowerCase() === TARGET_CALENDAR_NAME.toLowerCase()
+          );
+
+          this.targetCalendar = exactMatch || caseInsensitiveMatch || null;
+
+          if (!this.targetCalendar) {
+            this.renderCalendarNotFoundError(calendars);
+            return;
+          }
+
+          // Display target calendar lock banner
+          const banner = document.getElementById('targetCalendarBanner');
+          banner.classList.remove('hidden');
+          document.getElementById('resolvedCalendarName').textContent = this.targetCalendar.summary;
+          document.getElementById('resolvedCalendarId').textContent = `Calendar ID: ${this.targetCalendar.id}`;
+
+          // Transition to Initial Startup Greeting
+          this.resetToGreeting();
+        } catch (err) {
+          UI.showToast(`Failed to retrieve calendar list: ${UI.escapeHtml(err.message || JSON.stringify(err))}`, 'error');
+        }
+      },
+
+      renderCalendarNotFoundError(calendars) {
+        document.getElementById('targetCalendarBanner').classList.add('hidden');
+        const listEl = document.getElementById('discoveredCalendarsList');
+        if (!calendars.length) {
+          listEl.innerHTML = '<li class="text-slate-500 italic">No calendars returned by account.</li>';
+        } else {
+          listEl.innerHTML = calendars
+            .map(
+              (c) =>
+                `<li class="flex items-center justify-between gap-2 py-1 border-b border-slate-200/60 last:border-0">
+                  <span class="font-medium text-slate-800">${UI.escapeHtml(c.summary || '(Untitled Calendar)')}</span>
+                  <span class="font-mono text-xs text-slate-500 truncate max-w-[220px]">${UI.escapeHtml(c.id)}</span>
+                </li>`
+            )
+            .join('');
+        }
+        UI.showView('viewCalendarError');
+      },
+
+      async retryCalendarLookup() {
+        UI.hideToast();
+        await this.locateTargetCalendar();
+      },
+
+      /**
+       * Transition to Startup Greeting State
+       */
+      resetToGreeting() {
+        UI.hideToast();
+        document.getElementById('greetingTextInput').value = '';
+        UI.showView('viewGreeting');
+      },
+
+      /**
+       * Handle natural language reply in Greeting State
+       */
+      handleGreetingTextSubmit(event) {
+        event.preventDefault();
+        const raw = document.getElementById('greetingTextInput').value.trim().toLowerCase();
+        if (!raw) return;
+
+        const confirmPhrases = ['yes', 'y', 'proceed', 'go ahead', 'confirm', 'run', 'sure', 'ok', 'okay', 'start'];
+        const declinePhrases = ['no', 'n', 'skip', 'cancel', 'stop', 'nah', 'not now'];
+
+        if (confirmPhrases.some((p) => raw === p || raw.startsWith(p + ' '))) {
+          this.handleConfirmCleanup();
+        } else if (declinePhrases.some((p) => raw === p || raw.startsWith(p + ' '))) {
+          this.handleDeclineCleanup();
+        } else {
+          UI.showToast(
+            'Unrecognized response. Please type <strong>"Yes"</strong>, <strong>"Proceed"</strong>, <strong>"Go ahead"</strong>, or <strong>"No"</strong>, or click one of the option buttons.',
+            'warning'
+          );
+        }
+      },
+
+      /**
+       * State 1: User Declines (Option B)
+       */
+      handleDeclineCleanup() {
+        UI.hideToast();
+        document.getElementById('customCommandInput').value = '';
+        document.getElementById('customCommandOutput').classList.add('hidden');
+        UI.showView('viewDeclined');
+      },
+
+      runQuickCommand(cmdText) {
+        document.getElementById('customCommandInput').value = cmdText;
+        this.executeCustomScheduleCommand(cmdText);
+      },
+
+      handleCustomScheduleCommand(event) {
+        event.preventDefault();
+        const cmd = document.getElementById('customCommandInput').value.trim();
+        if (!cmd) return;
+        this.executeCustomScheduleCommand(cmd);
+      },
+
+      async executeCustomScheduleCommand(cmd) {
+        const outputEl = document.getElementById('customCommandOutput');
+        const lower = cmd.toLowerCase();
+
+        if (lower.includes('cleanup') || lower.includes('clean') || lower.includes('delete past')) {
+          this.handleConfirmCleanup();
+          return;
+        }
+
+        outputEl.classList.remove('hidden');
+        outputEl.innerHTML = '<span class="text-slate-500">Querying schedule...</span>';
+
+        try {
+          const nowIso = new Date().toISOString();
+          let events = [];
+
+          if (this.mode === 'demo') {
+            events = this.demoEventsStore.filter((e) => this.getEventEndTimestamp(e) >= Date.now());
+          } else {
+            const resp = await window.gapi.client.calendar.events.list({
+              calendarId: this.targetCalendar.id,
+              timeMin: nowIso,
+              singleEvents: true,
+              orderBy: 'startTime',
+              maxResults: 10,
+            });
+            events = resp.result.items || [];
+          }
+
+          if (lower.includes('summary') || lower.includes('count') || lower.includes('status')) {
+            outputEl.innerHTML = `
+              <div class="font-semibold text-slate-900 mb-1">Calendar Summary — "${UI.escapeHtml(this.targetCalendar.summary)}"</div>
+              <p class="text-slate-600 text-xs sm:text-sm">
+                There are currently <strong>${events.length}</strong> ongoing or upcoming event(s) scheduled on your calendar. No past events were removed.
+              </p>
+            `;
+            return;
+          }
+
+          if (!events.length) {
+            outputEl.innerHTML = '<p class="text-slate-600">No upcoming events found on your schedule.</p>';
+            return;
+          }
+
+          const rows = events
+            .slice(0, 6)
+            .map(
+              (ev) => `
+              <li class="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-slate-200/70 last:border-0">
+                <span class="font-medium text-slate-800">${UI.escapeHtml(ev.summary || '(No Title)')}</span>
+                <span class="text-xs font-mono text-slate-500">${UI.formatDateTime(ev.start)}</span>
+              </li>`
+            )
+            .join('');
+
+          outputEl.innerHTML = `
+            <div class="font-semibold text-slate-900 mb-2">Upcoming &amp; Ongoing Schedule (${events.length})</div>
+            <ul class="divide-y divide-slate-200/60">${rows}</ul>
+          `;
+        } catch (err) {
+          outputEl.innerHTML = `<span class="text-rose-600">Error querying schedule: ${UI.escapeHtml(err.message)}</span>`;
+        }
+      },
+
+      /**
+       * State 2: User Confirms (Option A) -> Fetch & Preview Only (Zero Auto-Deletion)
+       */
+      async handleConfirmCleanup() {
+        UI.hideToast();
+        UI.showView('viewPreview');
+
+        // Reset preview UI sub-states
+        document.getElementById('previewLoading').classList.remove('hidden');
+        document.getElementById('previewEmpty').classList.add('hidden');
+        document.getElementById('previewTableWrapper').classList.add('hidden');
+        document.getElementById('approvalActionBar').classList.add('hidden');
+
+        // Exact current timestamp cutoff
+        const now = new Date();
+        this.fetchCutoffTimestamp = now.getTime();
+        const cutoffIso = now.toISOString();
+
+        document.getElementById('cutoffTimestampLabel').textContent = now.toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        });
+
+        try {
+          let rawItems = [];
+
+          if (this.mode === 'demo') {
+            // Simulate realistic network latency
+            await new Promise((r) => setTimeout(r, 450));
+            rawItems = [...this.demoEventsStore];
+          } else {
+            // Paginate through all past events with singleEvents=true
+            let pageToken = null;
+            do {
+              const response = await window.gapi.client.calendar.events.list({
+                calendarId: this.targetCalendar.id,
+                timeMax: cutoffIso,
+                singleEvents: true,
+                orderBy: 'startTime',
+                maxResults: 250,
+                pageToken: pageToken || undefined,
+              });
+              const items = response.result.items || [];
+              rawItems = rawItems.concat(items);
+              pageToken = response.result.nextPageToken;
+            } while (pageToken);
+          }
+
+          // Strict client-side filter: end.dateTime (or end.date) < exact current timestamp
+          const expiredEvents = [];
+          let protectedCount = 0;
+
+          for (const ev of rawItems) {
+            if (ev.status === 'cancelled') continue;
+            const endTs = this.getEventEndTimestamp(ev);
+            if (endTs < this.fetchCutoffTimestamp) {
+              expiredEvents.push(ev);
+            } else {
+              protectedCount++;
+            }
+          }
+
+          // Sort chronologically by start time
+          expiredEvents.sort((a, b) => {
+            const aStart = new Date(a.start?.dateTime || a.start?.date || 0).getTime();
+            const bStart = new Date(b.start?.dateTime || b.start?.date || 0).getTime();
+            return aStart - bStart;
+          });
+
+          this.candidateExpiredEvents = expiredEvents;
+          this.protectedEventsCount = protectedCount;
+
+          document.getElementById('previewLoading').classList.add('hidden');
+          document.getElementById('expiredCountBadge').textContent = `${expiredEvents.length} Event${expiredEvents.length === 1 ? '' : 's'}`;
+
+          if (expiredEvents.length === 0) {
+            document.getElementById('previewEmpty').classList.remove('hidden');
+            return;
+          }
+
+          this.renderPreviewTable(expiredEvents, protectedCount);
+        } catch (err) {
+          document.getElementById('previewLoading').classList.add('hidden');
+          UI.showToast(`Failed to retrieve past calendar entries: ${UI.escapeHtml(err.message || JSON.stringify(err))}`, 'error');
+          this.resetToGreeting();
+        }
+      },
+
+      renderPreviewTable(events, protectedCount) {
+        const tbody = document.getElementById('previewTableBody');
+        tbody.innerHTML = events
+          .map((ev, index) => {
+            const isRecurringInstance = Boolean(ev.recurringEventId);
+            return `
+              <tr class="hover:bg-slate-50/80 transition">
+                <td class="py-3.5 px-4 sm:px-6 font-mono text-xs text-slate-400">${index + 1}</td>
+                <td class="py-3.5 px-4">
+                  <div class="font-medium text-slate-900">${UI.escapeHtml(ev.summary || '(Untitled Event)')}</div>
+                  ${
+                    isRecurringInstance
+                      ? `<span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">
+                          <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                          Recurring Instance
+                        </span>`
+                      : ''
+                  }
+                </td>
+                <td class="py-3.5 px-4 text-xs sm:text-sm text-slate-600 whitespace-nowrap">
+                  ${UI.formatDateTime(ev.start)}
+                </td>
+                <td class="py-3.5 px-4 text-xs sm:text-sm text-slate-600 whitespace-nowrap">
+                  ${UI.formatDateTime(ev.end)}
+                </td>
+                <td class="py-3.5 px-4 sm:px-6 text-right whitespace-nowrap">
+                  <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    Verified Expired
+                  </span>
+                </td>
+              </tr>
+            `;
+          })
+          .join('');
+
+        document.getElementById('protectedCountLabel').textContent =
+          protectedCount > 0 ? `${protectedCount} ongoing/future event(s) excluded & protected` : 'All ongoing/future events protected';
+
+        // Update Two-Step Final Approval Button
+        const count = events.length;
+        document.getElementById('confirmDeleteBtnLabel').textContent = `Confirm & Permanently Delete ${count} Event${count === 1 ? '' : 's'}`;
+
+        document.getElementById('previewTableWrapper').classList.remove('hidden');
+        document.getElementById('approvalActionBar').classList.remove('hidden');
+      },
+
+      cancelPreview() {
+        this.candidateExpiredEvents = [];
+        this.resetToGreeting();
+        UI.showToast('Cleanup cancelled. Zero events were deleted.', 'info');
+      },
+
+      /**
+       * Step 2 Execution: Batch Delete with Mandatory Per-Event Future Protection Guardrail
+       */
+      async executeBatchDeletion() {
+        const eventsToProcess = [...this.candidateExpiredEvents];
+        if (!eventsToProcess.length) return;
+
+        UI.hideToast();
+        UI.showView('viewExecution');
+
+        // Reset execution view elements
+        const logEl = document.getElementById('executionLog');
+        const progressBar = document.getElementById('executionProgressBar');
+        const percentEl = document.getElementById('executionPercent');
+        const summaryGrid = document.getElementById('completionSummaryGrid');
+        const completionActions = document.getElementById('completionActions');
+
+        logEl.innerHTML = '';
+        progressBar.style.width = '0%';
+        percentEl.textContent = '0%';
+        summaryGrid.classList.add('hidden');
+        summaryGrid.classList.remove('grid');
+        completionActions.classList.add('hidden');
+        document.getElementById('executionTitle').textContent = 'Executing Verified Cleanup...';
+
+        let deletedCount = 0;
+        let blockedCount = 0;
+        let errorCount = 0;
+
+        const appendLog = (text, colorClass = 'text-slate-300') => {
+          const line = document.createElement('div');
+          line.className = colorClass;
+          line.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+          logEl.appendChild(line);
+          logEl.scrollTop = logEl.scrollHeight;
+        };
+
+        appendLog(`Starting verified deletion batch for ${eventsToProcess.length} event(s) on "${this.targetCalendar.summary}"...`, 'text-indigo-400');
+
+        for (let i = 0; i < eventsToProcess.length; i++) {
+          const ev = eventsToProcess[i];
+          const currentTimestamp = Date.now();
+          const eventEndTimestamp = this.getEventEndTimestamp(ev);
+
+          // MANDATORY FUTURE PROTECTION GUARDRAIL:
+          // Verify event.end < current_timestamp immediately before every single DELETE call
+          if (!(eventEndTimestamp < currentTimestamp)) {
+            blockedCount++;
+            appendLog(
+              `SECURITY GUARDRAIL BLOCKED: "${ev.summary || ev.id}" (end=${new Date(eventEndTimestamp).toISOString()} >= now=${new Date(currentTimestamp).toISOString()})`,
+              'text-amber-400'
+            );
+          } else {
+            try {
+              if (this.mode === 'demo') {
+                await new Promise((r) => setTimeout(r, 180));
+                this.demoEventsStore = this.demoEventsStore.filter((item) => item.id !== ev.id);
+              } else {
+                await window.gapi.client.calendar.events.delete({
+                  calendarId: this.targetCalendar.id,
+                  eventId: ev.id,
+                });
+              }
+              deletedCount++;
+              appendLog(`DELETED: "${ev.summary || '(Untitled)'}" (Ended ${UI.formatDateTime(ev.end)})`, 'text-emerald-400');
+            } catch (err) {
+              errorCount++;
+              appendLog(`ERROR deleting "${ev.summary || ev.id}": ${err.message || 'API failure'}`, 'text-rose-400');
+            }
+          }
+
+          const pct = Math.round(((i + 1) / eventsToProcess.length) * 100);
+          progressBar.style.width = `${pct}%`;
+          percentEl.textContent = `${pct}%`;
+        }
+
+        appendLog(`Batch complete. Deleted: ${deletedCount} | Blocked: ${blockedCount} | Errors: ${errorCount}`, 'text-white font-semibold');
+
+        // Display Completion Summary
+        document.getElementById('executionTitle').textContent = 'Calendar Cleanup Summary';
+        document.getElementById('statDeletedCount').textContent = deletedCount;
+        document.getElementById('statBlockedCount').textContent = blockedCount;
+        document.getElementById('statErrorCount').textContent = errorCount;
+
+        summaryGrid.classList.remove('hidden');
+        summaryGrid.classList.add('grid');
+        completionActions.classList.remove('hidden');
+
+        this.candidateExpiredEvents = [];
+      },
+
+      disconnect() {
+        if (this.mode === 'google' && window.gapi && window.gapi.client) {
+          const token = window.gapi.client.getToken();
+          if (token && window.google && window.google.accounts) {
+            window.google.accounts.oauth2.revoke(token.access_token, () => {});
+          }
+          window.gapi.client.setToken(null);
+        }
+
+        this.mode = null;
+        this.targetCalendar = null;
+        this.candidateExpiredEvents = [];
+
+        const badge = document.getElementById('modeBadge');
+        badge.textContent = 'Not Connected';
+        badge.className = 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200';
+
+        document.getElementById('disconnectBtn').classList.add('hidden');
+        document.getElementById('disconnectBtn').classList.remove('inline-flex');
+        document.getElementById('targetCalendarBanner').classList.add('hidden');
+
+        UI.hideToast();
+        UI.showView('viewAuth');
+      },
+    };
+
+    window.addEventListener('DOMContentLoaded', () => {
+      App.init();
+    });
+  </script>
+</body>
+</html>
